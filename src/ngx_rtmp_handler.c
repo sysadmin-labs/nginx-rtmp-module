@@ -216,6 +216,22 @@ ngx_rtmp_recv(ngx_event_t *rev)
         return;
     }
 
+    /*
+     * nginx sets c->close on every connection of a worker that is
+     * shutting down once worker_shutdown_timeout has run out, and calls
+     * the read handler so that the connection gets closed.  Reading on
+     * instead, as this handler used to, kept the old worker of a reload
+     * alive for as long as a single publisher or player stayed connected,
+     * which with a player waiting on a stream can be for ever, and made
+     * worker_shutdown_timeout a directive without any effect here.
+     */
+    if (c->close) {
+        ngx_log_error(NGX_LOG_INFO, c->log, 0,
+                      "closing on worker shutdown");
+        ngx_rtmp_finalize_session(s);
+        return;
+    }
+
     for( ;; ) {
 
         st = &s->in_streams[s->in_csid];

@@ -359,6 +359,12 @@ ngx_rtmp_netcall_recv(ngx_event_t *rev)
         return;
     }
 
+    /* worker_shutdown_timeout ran out, see ngx_rtmp_recv() */
+    if (cc->close) {
+        ngx_rtmp_netcall_close(cc);
+        return;
+    }
+
     if (rev->timedout) {
         cc->timedout = 1;
         ngx_rtmp_netcall_close(cc);

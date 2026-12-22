@@ -4,6 +4,18 @@
 
 ### Fixed
 
+- **`worker_shutdown_timeout` did not reach RTMP connections.** When the
+  timeout runs out, nginx marks every connection of the old worker with
+  `c->close` and calls its read handler, expecting it to close. The
+  module's read handlers ignored the mark and went on reading, so after a
+  reload the old worker stayed for as long as a single publisher or player
+  was connected, and a player sitting on a stream keeps it there for ever.
+  The RTMP session, handshake, PROXY protocol and HTTP callback handlers
+  now close on it. Found by `ci/stream.sh`, which reloads nginx with a
+  three second timeout under a publisher and a player: without the change
+  the old worker still ran eight seconds later, with it the worker leaves
+  after three and the publisher reconnects to the new one.
+
 - **Every shared buffer was misaligned on 64-bit platforms.** The
   reference count in front of each shared output buffer took four bytes,
   which put the `ngx_chain_t` and `ngx_buf_t` behind it four bytes off

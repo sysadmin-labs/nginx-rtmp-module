@@ -391,6 +391,14 @@ ngx_rtmp_handshake_recv(ngx_event_t *rev)
         return;
     }
 
+    /* worker_shutdown_timeout ran out, see ngx_rtmp_recv() */
+    if (c->close) {
+        ngx_log_error(NGX_LOG_INFO, c->log, 0,
+                      "handshake: closing on worker shutdown");
+        ngx_rtmp_finalize_session(s);
+        return;
+    }
+
     if (rev->timedout) {
         ngx_log_error(NGX_LOG_INFO, c->log, NGX_ETIMEDOUT,
                 "handshake: recv: client timed out");

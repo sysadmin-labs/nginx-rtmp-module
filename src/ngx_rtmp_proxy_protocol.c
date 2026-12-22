@@ -66,6 +66,14 @@ ngx_rtmp_proxy_protocol_recv(ngx_event_t *rev)
         return;
     }
 
+    /* worker_shutdown_timeout ran out, see ngx_rtmp_recv() */
+    if (c->close) {
+        ngx_log_error(NGX_LOG_INFO, c->log, 0,
+                      "proxy_protocol: closing on worker shutdown");
+        ngx_rtmp_finalize_session(s);
+        return;
+    }
+
     if (rev->timedout) {
         ngx_log_error(NGX_LOG_INFO, c->log, NGX_ETIMEDOUT,
                 "proxy_protocol: recv: client timed out");
