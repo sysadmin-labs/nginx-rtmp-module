@@ -67,14 +67,20 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p sanlog
+          # TEST_NGINX_ERROR_LOG has Test::Nginx append every block's
+          # error log to one file before the next block wipes it.  That is
+          # where a report from a running nginx ends up, see the findings
+          # step, and without it no block's log survived.
           TEST_NGINX_NO_SHUFFLE=1 \
+            TEST_NGINX_ERROR_LOG="$GITHUB_WORKSPACE/sanlog/t-error.log" \
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" \
             prove -r t/ 2>&1 | tee sanitizer.log
 
       # The suite runs nginx with master_process off, so a worker that is
       # reloaded, shut down or handed a stream never runs there.  The
-      # reports land in sanlog/ through log_path, where the step below
-      # reads them.
+      # reports land in nginx's error log, see the findings step;
+      # ci/stream.sh reads that log itself, fails on a report and prints
+      # it, which puts it into sanitizer.log as well.
       - name: Run a stream through it under the sanitizers
         run: |
           set -o pipefail
@@ -87,13 +93,18 @@ jobs:
         # having the step for is the case where it never runs.
         if: always()
         run: |
-          # Both sources.  The sanitizers write where log_path points, and
-          # nginx redirects its own stderr onto the error log file as soon
-          # as error_log names one, which Test::Nginx always does -- so a
-          # grep over the suite's output alone saw ASan only indirectly,
-          # through the worker dying, and missed every UBSan report:
-          # halt_on_error keeps the process alive and "runtime error:"
-          # carries none of the levels Test::Nginx looks for.
+          # Every source.  nginx redirects its own stderr onto the error
+          # log file as soon as error_log names one, which Test::Nginx
+          # always does, so a grep over the suite's output alone saw ASan
+          # only indirectly, through the worker dying, and missed every
+          # UBSan report from a running nginx: halt_on_error keeps the
+          # process alive and "runtime error:" carries none of the levels
+          # Test::Nginx looks for.  log_path was meant to catch them, but
+          # UBSan does not honour it in this build (measured with gcc 11 on
+          # Rocky Linux 9: no file appeared under log_path, the reports
+          # went to stderr and so into the error log), so the error logs
+          # are read too: sanlog/t-error.log from the suite, and what
+          # ci/stream.sh prints into sanitizer.log.
           : > sanfindings.txt
           [ -e sanitizer.log ] && cat sanitizer.log >> sanfindings.txt
           for f in sanlog/*; do

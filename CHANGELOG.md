@@ -20,6 +20,16 @@
   `ci/stream.sh` checks that the second run takes no name the first one
   left on disk.
 
+- CI: the sanitizer run of `t/` did not see UBSan. A running nginx writes
+  UBSan's reports to stderr, which it has turned into its error log, and
+  Test::Nginx wipes that log before every block, so the findings step read
+  only the suite's output and the `log_path` directory, where nothing ever
+  appeared. The step now has Test::Nginx collect every block's error log
+  into `sanlog/`. That brought up one finding the run had passed over,
+  eight times: nginx's own debug line for the query string hands a null
+  pointer of length zero to `memcpy`. `ci/ubsan.suppress` names it, with
+  its stack, which is nginx's alone.
+
 - **`worker_shutdown_timeout` did not reach RTMP connections.** When the
   timeout runs out, nginx marks every connection of the old worker with
   `c->close` and calls its read handler, expecting it to close. The

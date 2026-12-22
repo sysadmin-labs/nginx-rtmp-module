@@ -14,3 +14,20 @@
 # produce them at all.  The entry therefore comes out again as soon as the
 # shipped stable line no longer carries it.
 nonnull-attribute:ngx_pstrdup
+
+# The second one comes with every request that has no query string, as
+# long as nginx is built --with-debug, which ci/build.sh does.  The debug
+# line "http args" prints r->args, and for a request without arguments
+# that is a null data pointer with a length of zero, which ngx_sprintf_str
+# hands to memcpy as it is.  The stack is nginx's own again:
+#
+#     #0 ngx_sprintf_str              src/core/ngx_string.c:586
+#     #1 ngx_vslprintf                src/core/ngx_string.c:255
+#     #2 ngx_log_error_core           src/core/ngx_log.c:135
+#     #3 ngx_http_process_request_uri src/http/ngx_http_request.c:1384
+#
+# Every block of t/ asks rtmp_stat or rtmp_control without arguments, so
+# every block reaches it.  It went unseen until the sanitizer workflow read
+# the error logs: a running nginx writes UBSan's reports there, and nothing
+# looked.
+nonnull-attribute:ngx_sprintf_str
