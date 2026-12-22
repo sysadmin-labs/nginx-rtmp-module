@@ -222,6 +222,11 @@ because its timestamps start again from zero.
 
 `dash_cleanup` works the same way: fragments and the manifest go once they
 are two playlist lengths old, the init segments once the manifest is gone.
+A fragment is named by its timestamp, so a publisher that comes back under
+the same name continues the timeline of the manifest it finds, and
+`availabilityStartTime` moves back by as much; otherwise it would start
+again from zero and write over the previous run's fragments. The init
+segments carry the stream's name only and are rewritten by every run.
 
 ### Relaying: pull and push
 

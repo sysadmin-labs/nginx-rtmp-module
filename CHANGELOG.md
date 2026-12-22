@@ -4,6 +4,22 @@
 
 ### Fixed
 
+- **A DASH publisher that came back wrote over the previous run.** DASH
+  names a fragment by its timestamp, and a publisher that reconnects
+  under the same name starts its timestamps from zero again, so the new
+  run truncated and rewrote `test-0.m4v`, `test-1023.m4v` and on, in
+  place, while the previous run's fragments were still on disk: the
+  cleanup keeps them for two playlist lengths, and a client holding the
+  previous manifest fetched the new run's frames under the old run's
+  names. Measured with a 320x240 publisher killed after eight seconds and
+  a 160x120 one right behind it: five fragments of the first run had their
+  content replaced, inode unchanged. A new run now reads the manifest it
+  finds and continues its timeline where the previous one ended, and
+  `availabilityStartTime` moves back by as much, so no name is written
+  twice. Without a manifest the timeline starts at zero, as before.
+  `ci/stream.sh` checks that the second run takes no name the first one
+  left on disk.
+
 - **`worker_shutdown_timeout` did not reach RTMP connections.** When the
   timeout runs out, nginx marks every connection of the old worker with
   `c->close` and calls its read handler, expecting it to close. The

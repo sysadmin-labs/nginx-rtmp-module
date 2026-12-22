@@ -25,6 +25,7 @@ static ngx_int_t ngx_rtmp_dash_write_init_segments(ngx_rtmp_session_t *s);
 #define NGX_RTMP_DASH_MAX_MDAT          (10*1024*1024)
 #define NGX_RTMP_DASH_MAX_SAMPLES       1024
 #define NGX_RTMP_DASH_DIR_ACCESS        0744
+#define NGX_RTMP_DASH_MAX_MANIFEST      (16*1024*1024)
 
 
 typedef struct {
@@ -66,6 +67,9 @@ typedef struct {
     ngx_file_t                          audio_file;
 
     ngx_uint_t                          id;
+
+    /* added to every timestamp, see ngx_rtmp_dash_restore_timeline() */
+    uint32_t                            base;
 
     ngx_rtmp_dash_track_t               audio;
     ngx_rtmp_dash_track_t               video;
@@ -822,6 +826,117 @@ ngx_rtmp_dash_ensure_directory(ngx_rtmp_session_t *s)
 }
 
 
+/*
+ * A publisher that comes back under the same name starts its timestamps
+ * from zero again, and the fragment names are those timestamps.  Without
+ * an offset the new run wrote test-0.m4v, test-1023.m4v and on over the
+ * fragments the previous run had left behind, in place, while they were
+ * still on disk: the cleanup keeps them for two playlist lengths, and a
+ * client holding the previous manifest fetched the new run's frames under
+ * the old run's names.  The new run therefore continues the timeline of
+ * the manifest it finds, from where the previous one ended, so that no
+ * name is ever written twice.  Without a manifest there is nothing to
+ * continue and the timeline starts at zero, as before.
+ */
+static void
+ngx_rtmp_dash_restore_timeline(ngx_rtmp_session_t *s)
+{
+    u_char               *buf, *p, *q, *last;
+    off_t                 size;
+    ssize_t               n;
+    uint32_t              end;
+    ngx_fd_t              fd;
+    ngx_int_t             t, d;
+    ngx_file_info_t       fi;
+    ngx_rtmp_dash_ctx_t  *ctx;
+
+    ctx = ngx_rtmp_get_module_ctx(s, ngx_rtmp_dash_module);
+    ctx->base = 0;
+
+    fd = ngx_open_file(ctx->playlist.data, NGX_FILE_RDONLY, NGX_FILE_OPEN, 0);
+    if (fd == NGX_INVALID_FILE) {
+        return;
+    }
+
+    buf = NULL;
+
+    if (ngx_fd_info(fd, &fi) == NGX_FILE_ERROR) {
+        goto done;
+    }
+
+    size = ngx_file_size(&fi);
+    if (size <= 0 || size > NGX_RTMP_DASH_MAX_MANIFEST) {
+        goto done;
+    }
+
+    buf = ngx_alloc((size_t) size, s->connection->log);
+    if (buf == NULL) {
+        goto done;
+    }
+
+    n = ngx_read_fd(fd, buf, (size_t) size);
+    if (n <= 0) {
+        goto done;
+    }
+
+    /* every <S t="..." d="..."/>, of both timelines; the end is the latest */
+
+    end = 0;
+    last = buf + n;
+
+    for (p = buf; p < last; /* void */) {
+
+        p = ngx_strnstr(p, "<S t=\"", last - p);
+        if (p == NULL) {
+            break;
+        }
+
+        p += sizeof("<S t=\"") - 1;
+
+        for (q = p; q < last && *q >= '0' && *q <= '9'; q++) { /* void */ }
+
+        t = ngx_atoi(p, q - p);
+
+        if (t == NGX_ERROR || (size_t) (last - q) < sizeof("\" d=\"") - 1
+            || ngx_strncmp(q, "\" d=\"", sizeof("\" d=\"") - 1) != 0)
+        {
+            continue;
+        }
+
+        p = q + sizeof("\" d=\"") - 1;
+
+        for (q = p; q < last && *q >= '0' && *q <= '9'; q++) { /* void */ }
+
+        d = ngx_atoi(p, q - p);
+        if (d == NGX_ERROR) {
+            continue;
+        }
+
+        if ((uint32_t) (t + d) > end) {
+            end = (uint32_t) (t + d);
+        }
+
+        p = q;
+    }
+
+    if (end) {
+        ctx->base = end;
+
+        ngx_log_error(NGX_LOG_INFO, s->connection->log, 0,
+                      "dash: '%V' continues the previous timeline at %uD",
+                      &ctx->playlist, end);
+    }
+
+done:
+
+    if (buf) {
+        ngx_free(buf);
+    }
+
+    ngx_close_file(fd);
+}
+
+
 static ngx_int_t
 ngx_rtmp_dash_publish(ngx_rtmp_session_t *s, ngx_rtmp_publish_t *v)
 {
@@ -942,7 +1057,14 @@ ngx_rtmp_dash_publish(ngx_rtmp_session_t *s, ngx_rtmp_publish_t *v)
                    "dash: playlist='%V' playlist_bak='%V' stream_pattern='%V'",
                    &ctx->playlist, &ctx->playlist_bak, &ctx->stream);
 
-    ctx->start_time = ngx_time();
+    ngx_rtmp_dash_restore_timeline(s);
+
+    /*
+     * The timeline starts at base, so the presentation started base
+     * milliseconds before now: a client computing the live edge from
+     * availabilityStartTime lands on the first fragment of this run.
+     */
+    ctx->start_time = ngx_time() - ctx->base / 1000;
 
     if (ngx_rtmp_dash_ensure_directory(s) != NGX_OK) {
         return NGX_ERROR;
@@ -1145,7 +1267,8 @@ ngx_rtmp_dash_audio(ngx_rtmp_session_t *s, ngx_rtmp_header_t *h,
 
     in->buf->pos += 2;
 
-    return ngx_rtmp_dash_append(s, in, &ctx->audio, 0, h->timestamp, 0);
+    return ngx_rtmp_dash_append(s, in, &ctx->audio, 0,
+                                h->timestamp + ctx->base, 0);
 }
 
 
@@ -1202,8 +1325,8 @@ ngx_rtmp_dash_video(ngx_rtmp_session_t *s, ngx_rtmp_header_t *h,
 
     in->buf->pos += 5;
 
-    return ngx_rtmp_dash_append(s, in, &ctx->video, ftype == 1, h->timestamp,
-                                delay);
+    return ngx_rtmp_dash_append(s, in, &ctx->video, ftype == 1,
+                                h->timestamp + ctx->base, delay);
 }
 
 

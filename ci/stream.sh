@@ -557,6 +557,29 @@ check_hls() {
 	done < "$snap/read"
 }
 
+# timeline_end <manifest>: the latest t + d in it, 0 for none
+timeline_end() {
+	awk '/<S t="/ {
+		t = d = 0
+		if (match($0, /t="[0-9]+"/)) t = substr($0, RSTART + 3, RLENGTH - 4)
+		if (match($0, /d="[0-9]+"/)) d = substr($0, RSTART + 3, RLENGTH - 4)
+		if (t + d > end) end = t + d
+	} END { print end + 0 }' "$1" 2> /dev/null || echo 0
+}
+
+# dash_names: the t of every DASH fragment on disk
+dash_names() {
+	for f in "$DASH"/test-*.m4v "$DASH"/test-*.m4a; do
+		[ -e "$f" ] || continue
+		n=${f##*/test-}
+		n=${n%.m4?}
+		case $n in
+		*[!0-9]*) ;;
+		*) echo "$n" ;;
+		esac
+	done | sort -nu
+}
+
 # check_dash <label>
 #
 # The same for the manifest: every <S t d> of the timeline has to be a
@@ -739,6 +762,50 @@ else
 	rb=$2
 	check "$ra" "record ${ra##*/}" va "$((a_run - 3))" "$((a_run + 1)).2"
 	check "$rb" "record ${rb##*/}" va "$((B_LEN - 2))" "$B_LEN.2"
+fi
+
+# DASH names a fragment by its timestamp, and a publisher that comes back
+# starts its timestamps from zero again.  Two runs of four seconds, one
+# right behind the other: every fragment of the first is younger than the
+# two playlist lengths the cleanup waits, so all of them are still on disk
+# when the second starts, and the second must not take any of their names.
+# The second run's names lie between the first t of its first manifest and
+# the end of its last one.
+echo "--- DASH: a short run, and another right behind it ---"
+publish 4 dash-first-run
+X=$PUB
+wait "$X" || note "the first short publisher failed: $(head -3 "$OUT/dash-first-run.log")"
+await 10 not_publishing || true
+x_names=$(dash_names | tr '\n' ' ')
+x_end=$(timeline_end "$DASH/test.mpd")
+cp "$DASH/test.mpd" "$OUT/dash-first-run.mpd" 2> /dev/null || true
+
+publish 4 dash-second-run
+Y=$PUB
+rewritten() {
+	! cmp -s "$DASH/test.mpd" "$OUT/dash-first-run.mpd"
+}
+if await 10 rewritten; then
+	cp "$DASH/test.mpd" "$OUT/dash-second-run-first.mpd"
+	y_first=$(awk '/<S t="/ { if (match($0, /t="[0-9]+"/)) { print substr($0, RSTART + 3, RLENGTH - 4); exit } }' \
+		"$OUT/dash-second-run-first.mpd")
+else
+	y_first=
+	note "the second short run never wrote a manifest"
+fi
+wait "$Y" || note "the second short publisher failed: $(head -3 "$OUT/dash-second-run.log")"
+await 10 not_publishing || true
+y_end=$(timeline_end "$DASH/test.mpd")
+if [ -n "$y_first" ]; then
+	taken=
+	for t in $x_names; do
+		[ "$t" -ge "$y_first" ] && [ "$t" -lt "$y_end" ] && taken="$taken $t"
+	done
+	if [ -n "$taken" ]; then
+		note "the second run, $y_first to $y_end ms, wrote over fragments the first one left on disk:$taken"
+	else
+		echo "  the first run ended at $x_end ms, the second ran from $y_first to $y_end ms, no name written twice"
+	fi
 fi
 
 echo "--- after the end, the cleanup takes everything ---"
