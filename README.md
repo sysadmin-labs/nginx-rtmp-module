@@ -200,6 +200,15 @@ nginx logs a warning and points at the `so_keepalive` parameter of
 |`hls_type`|rtmp, server, application|1 argument|
 |`hls_variant`|rtmp, server, application|1 or more arguments|
 
+With `hls_cleanup` on, the default, the cache manager removes a fragment
+once it is two playlist lengths old and the playlist once it is one
+playlist length old, and it looks again every two playlist lengths. A
+fragment is therefore gone between two and four playlist lengths after it
+was closed, not as soon as it leaves the playlist. A publisher that comes
+back under the same name continues the numbering (`hls_continuous`, on by
+default), with an `EXT-X-DISCONTINUITY` in front of its first fragment,
+because its timestamps start again from zero.
+
 ### MPEG-DASH
 
 |Directive|Context|Takes|
@@ -210,6 +219,9 @@ nginx logs a warning and points at the `so_keepalive` parameter of
 |`dash_nested`|rtmp, server, application|1 argument|
 |`dash_path`|rtmp, server, application|1 argument|
 |`dash_playlist_length`|rtmp, server, application|1 argument|
+
+`dash_cleanup` works the same way: fragments and the manifest go once they
+are two playlist lengths old, the init segments once the manifest is gone.
 
 ### Relaying: pull and push
 
@@ -289,21 +301,56 @@ nginx logs a warning and points at the `so_keepalive` parameter of
 |`rtmp_stat`|http, server, location|1 or more arguments|
 |`rtmp_stat_stylesheet`|http, server, location|1 argument|
 
+## Reloading under a running stream
+
+Every stream lives in the worker that took its publisher, and a reload
+replaces the workers. What that means, and what `ci/stream.sh` checks:
+
+- The publisher is not dropped. The old worker keeps its connection and
+  goes on writing HLS, DASH and the recording until the stream ends.
+- From the reload on, `rtmp_stat` is answered by the new worker and does
+  not list the stream, and a player that connects lands in the new worker
+  and gets nothing while the publisher is still with the old one.
+- The old worker stays until its last RTMP client has gone. A player that
+  sits on the stream keeps it there for as long as it stays connected,
+  also after the publisher has finished.
+
+`worker_shutdown_timeout` bounds the last point. When it runs out, the old
+worker closes its RTMP connections and exits, and a publisher that
+reconnects lands in the new worker. Until this release the module ignored
+it and the old worker went on as before.
+
 ## Testing
 
 ```sh
 ci/build.sh 1.30.6 /tmp/nginx-test
 TEST_NGINX_BINARY=/tmp/nginx-test/sbin/nginx prove -r t/
 ci/hls.sh /tmp/nginx-test/sbin/nginx
+ci/stream.sh /tmp/nginx-test/sbin/nginx
 ci/reload.sh /tmp/nginx-test/sbin/nginx
 ci/version.sh
 ```
 
-No RTMP client connects in the suite: that needs a handshake and a media
-stream, which belongs in a test of its own. What it asks is what nginx
-accepts in `rtmp{}`, and that `rtmp_stat` serves what the module knows.
-The reload gate reads `rtmp_stat` after every reload, so it notices a
-module that came back without its state.
+No RTMP client connects in the suite. What it asks is what nginx accepts
+in `rtmp{}`, and that `rtmp_stat` serves what the module knows. The reload
+gate reads `rtmp_stat` after every reload, so it notices a module that
+came back without its state.
+
+`ci/stream.sh` is where a stream goes through. It needs `ffmpeg` with
+`libx264` and `aac`, and `ffprobe`; `FFMPEG` and `FFPROBE` point it at
+other binaries. ffmpeg publishes a synthetic H.264 and AAC stream, and
+ffprobe reads back what a second ffmpeg plays over RTMP, every HLS
+fragment the playlist names, every DASH fragment the manifest's timeline
+names behind its init segment, and the recording. Each has to hold the
+codecs that belong in it, timestamps that never go back, 20 to 30 frames a
+second without a gap, and the length the playlist, the manifest or the
+player asked for; consecutive fragments have to follow each other. It also
+waits for the oldest fragments to be removed while the stream runs and for
+everything to be removed after it ends, drops the publisher without a
+goodbye and takes it back under the same name, and reloads nginx twice
+under a running stream, once as it is and once with
+`worker_shutdown_timeout`, asserting what the section above describes.
+`STREAM_VALGRIND=1` runs nginx under valgrind for all of it.
 
 `ci/hls.sh` is the gate for the inherited-path case above. It starts nginx
 with `hls_path` and `dash_path` set one level up and asserts that nginx

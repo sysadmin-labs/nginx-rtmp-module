@@ -1,10 +1,10 @@
 # The rtmp{} block parses and the two HTTP endpoints answer.
 #
 # No RTMP client connects here: that needs a handshake and a media stream,
-# which belongs in a test of its own.  What is asked here is what nginx
-# accepts in rtmp{} -- the part that breaks when the module meets a newer
-# nginx -- and that rtmp_stat and rtmp_control serve what the module
-# itself knows.
+# which belongs in a test of its own, and ci/stream.sh is that test.  What
+# is asked here is what nginx accepts in rtmp{} -- the part that breaks
+# when the module meets a newer nginx -- and that rtmp_stat and
+# rtmp_control serve what the module itself knows.
 
 use Test::Nginx::Socket 'no_plan';
 

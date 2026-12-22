@@ -12,7 +12,9 @@
 # Note which cycle function they come through: Test::Nginx runs nginx with
 # master_process off, so everything here is the single-process path.  An
 # entry for the master's own path would never be reached from this suite
-# and so would be an entry nobody can check.
+# and so would be an entry nobody can check.  ci/stream.sh does run a
+# master, its workers and the cache manager under valgrind, with this file
+# and nothing more, and comes out clean.
 #
 # If a later nginx brings a finding back, valgrind will say so with a full
 # trace.  Add it then, with a name and a reason, rather than keeping one

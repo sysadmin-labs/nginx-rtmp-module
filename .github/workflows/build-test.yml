@@ -45,7 +45,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # ffmpeg publishes and plays the stream in ci/stream.sh, ffprobe
+      # reads what the module wrote
       - uses: ./.github/actions/setup
+        with:
+          packages: ffmpeg
 
       - name: Build nginx ${{ matrix.nginx }}
         run: ci/build.sh '${{ matrix.nginx }}' "$HOME/nginx"
@@ -64,6 +68,12 @@ jobs:
       - name: The inherited hls_path is registered
         run: ci/hls.sh "$HOME/nginx/sbin/nginx"
 
+      # The suite never connects an RTMP client.  This publishes a stream
+      # and reads back what a player, HLS, DASH and record make of it, and
+      # reloads nginx under it.
+      - name: A stream goes through
+        run: ci/stream.sh "$HOME/nginx/sbin/nginx"
+
   dynamic:
     name: loadable module
     needs: pins
@@ -74,6 +84,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
+        with:
+          packages: ffmpeg
 
       - name: Build the module as a loadable object
         run: ci/build.sh '${{ needs.pins.outputs.version }}' "$HOME/nginx" dynamic
@@ -93,3 +105,8 @@ jobs:
         run: |
           HLS_LOAD_MODULE=$HOME/nginx/modules/ngx_rtmp_module.so \
             ci/hls.sh "$HOME/nginx/sbin/nginx"
+
+      - name: A stream goes through, loaded
+        run: |
+          STREAM_LOAD_MODULE=$HOME/nginx/modules/ngx_rtmp_module.so \
+            ci/stream.sh "$HOME/nginx/sbin/nginx"

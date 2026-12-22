@@ -55,6 +55,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
+        with:
+          packages: ffmpeg
 
       - name: Build nginx with both sanitizers
         run: |
@@ -69,6 +71,14 @@ jobs:
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" \
             prove -r t/ 2>&1 | tee sanitizer.log
 
+      # The suite runs nginx with master_process off, so a worker that is
+      # reloaded, shut down or handed a stream never runs there.  The
+      # reports land in sanlog/ through log_path, where the step below
+      # reads them.
+      - name: Run a stream through it under the sanitizers
+        run: |
+          set -o pipefail
+          ci/stream.sh "$HOME/nginx/sbin/nginx" 2>&1 | tee -a sanitizer.log
 
       - name: No findings allowed
         # Also after a failed suite, and above all then: a worker that ASan

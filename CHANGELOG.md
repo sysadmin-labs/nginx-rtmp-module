@@ -33,6 +33,22 @@
   binaries are mismatched`, taking Build & Test, A/UBSan and Valgrind
   down together.
 
+### Added
+
+- `ci/stream.sh`, the first test that sends a stream through the module.
+  ffmpeg publishes a few seconds of synthetic H.264 and AAC, and ffprobe
+  reads back the RTMP playback, the HLS fragments the playlist names, the
+  DASH fragments the manifest names and the recording, holding codecs,
+  timestamps, frame rate and length against what was asked for. It checks
+  that old fragments are removed while the stream runs and everything after
+  it ends, that a publisher dropped without a goodbye is taken back under
+  the same name, that `rtmp_stat` lists the stream, and what a reload under
+  a running stream does, which the README now describes. Build & Test runs
+  it statically on every release and loaded, A/UBSan under both
+  sanitizers, and Valgrind with the master, the workers and the cache
+  manager under valgrind, none of which the suite's single process ever
+  reaches.
+
 ## 1.3.1
 
 First release from this repository, carrying on from upstream's v1.2.2. It

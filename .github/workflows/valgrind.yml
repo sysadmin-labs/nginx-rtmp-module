@@ -26,7 +26,7 @@ jobs:
 
       - uses: ./.github/actions/setup
         with:
-          packages: valgrind
+          packages: valgrind ffmpeg
 
       - name: Build nginx
         run: |
@@ -47,3 +47,10 @@ jobs:
             exit 1
           fi
           echo "valgrind found nothing"
+
+      # The suite runs nginx with master_process off.  This runs the
+      # master, the workers and the cache manager under valgrind while a
+      # stream goes through, a publisher is dropped and nginx is reloaded,
+      # and fails on anything valgrind reports for any of them.
+      - name: Run a stream through it under valgrind
+        run: STREAM_VALGRIND=1 ci/stream.sh "$HOME/nginx/sbin/nginx"
