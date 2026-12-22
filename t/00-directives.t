@@ -8,6 +8,11 @@
 
 use Test::Nginx::Socket 'no_plan';
 
+# The rtmp{} listener of every block.  1935 unless TEST_NGINX_RTMP_PORT
+# says otherwise, so that two runs on one machine can keep apart, the way
+# TEST_NGINX_PORT does it for the HTTP side.
+$ENV{TEST_NGINX_RTMP_PORT} ||= 1935;
+
 repeat_each(1);
 run_tests();
 
@@ -17,7 +22,7 @@ __DATA__
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             application testapp {
                 live on;
             }
@@ -36,7 +41,7 @@ GET /stat
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             application a { live on; }
         }
     }
@@ -52,7 +57,7 @@ GET /stat
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             application a { live on; }
         }
     }
@@ -68,7 +73,7 @@ GET /control/nosuchcommand
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             chunk_size 4096;
             ping 30s;
             ping_timeout 10s;
@@ -121,7 +126,7 @@ ok
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
 
             application hlsapp {
                 live on;
@@ -156,7 +161,7 @@ ok
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             application a {
                 live on;
                 allow publish 127.0.0.1;
@@ -191,7 +196,7 @@ ok
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             application a {
                 live on;
                 hls on;
@@ -213,7 +218,7 @@ hls is on but no hls_path is set
 --- main_config
     rtmp {
         server {
-            listen 127.0.0.1:1935;
+            listen 127.0.0.1:$TEST_NGINX_RTMP_PORT;
             hls_path /tmp/rtmp-test-inherited;
             application a {
                 live on;

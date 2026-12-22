@@ -336,6 +336,10 @@ ci/reload.sh /tmp/nginx-test/sbin/nginx
 ci/version.sh
 ```
 
+`TEST_NGINX_RTMP_PORT` moves the suite's rtmp listener off 1935, as
+`TEST_NGINX_PORT` does for the HTTP one, so that two runs can share a
+machine.
+
 No RTMP client connects in the suite. What it asks is what nginx accepts
 in `rtmp{}`, and that `rtmp_stat` serves what the module knows. The reload
 gate reads `rtmp_stat` after every reload, so it notices a module that

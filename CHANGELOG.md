@@ -61,6 +61,8 @@
 
 ### Added
 
+- `TEST_NGINX_RTMP_PORT` sets the port of the suite's rtmp listener,
+  1935 unless given, so that two runs can share a machine.
 - `ci/stream.sh`, the first test that sends a stream through the module.
   ffmpeg publishes a few seconds of synthetic H.264 and AAC, and ffprobe
   reads back the RTMP playback, the HLS fragments the playlist names, the
