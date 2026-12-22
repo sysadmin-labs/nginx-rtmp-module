@@ -301,7 +301,11 @@ ngx_rtmp_handshake_parse_challenge(ngx_rtmp_session_t *s,
             (ngx_int_t)p[3], (ngx_int_t)p[2],
             (ngx_int_t)p[1], (ngx_int_t)p[0],
             (uint32_t)s->peer_epoch);
-    if (*(uint32_t *)p == 0) {
+    /*
+     * p sits five bytes into the buffer, so it is read a byte at a time
+     * rather than through a uint32_t pointer that would be misaligned.
+     */
+    if (p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 0) {
         s->hs_old = 1;
         return NGX_OK;
     }

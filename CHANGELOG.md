@@ -4,6 +4,16 @@
 
 ### Fixed
 
+- **Every shared buffer was misaligned on 64-bit platforms.** The
+  reference count in front of each shared output buffer took four bytes,
+  which put the `ngx_chain_t` and `ngx_buf_t` behind it four bytes off
+  their alignment, so every message sent and every frame handed to HLS,
+  DASH or record was read through misaligned pointers. The slot is now
+  padded to `NGX_ALIGNMENT`. The handshake read the peer version through a
+  misaligned `uint32_t` as well and now reads it bytewise. Undefined
+  behaviour that x86 forgives; UBSan reported 752 of them in one run of
+  `ci/stream.sh`, and none since.
+
 - CI: the Test::Nginx cache is now keyed by the Perl build, not just by
   the runner OS.  When the hosted image moved to Ubuntu 26.04 the cached
   `~/perl5` tree was restored against a new interpreter and every test

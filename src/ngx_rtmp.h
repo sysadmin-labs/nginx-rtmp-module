@@ -462,10 +462,22 @@ ngx_int_t ngx_rtmp_amf_shared_object_handler(ngx_rtmp_session_t *s,
 
 /* Shared output buffers */
 
-/* Store refcount in negative bytes of shared buffer */
+/*
+ * Store refcount in negative bytes of shared buffer.
+ *
+ * The slot is padded to NGX_ALIGNMENT, because the ngx_chain_t and the
+ * ngx_buf_t that follow it hold pointers.  A slot of exactly four bytes
+ * put both of them four bytes off their alignment on every 64-bit
+ * platform, so every access to a shared buffer, which is every message
+ * sent and every frame written to HLS, DASH or a recording, was a
+ * misaligned load: undefined behaviour that x86 forgives and a platform
+ * with strict alignment does not.  The counter keeps its place at the end
+ * of the slot, right in front of the chain, where ngx_rtmp_ref() finds it.
+ */
 
 #define NGX_RTMP_REFCOUNT_TYPE              uint32_t
-#define NGX_RTMP_REFCOUNT_BYTES             sizeof(NGX_RTMP_REFCOUNT_TYPE)
+#define NGX_RTMP_REFCOUNT_BYTES                                             \
+    ngx_align(sizeof(NGX_RTMP_REFCOUNT_TYPE), NGX_ALIGNMENT)
 
 #define ngx_rtmp_ref(b)                     \
     *((NGX_RTMP_REFCOUNT_TYPE*)(b) - 1)
