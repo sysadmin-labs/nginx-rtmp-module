@@ -14,8 +14,8 @@
  * puts it into the statistics page as <nginx_rtmp_version>, and stat.xsl
  * renders it, so a stale one is published rather than merely wrong.
  */
-#define nginx_rtmp_version  1003001
-#define NGINX_RTMP_VERSION  "1.3.1"
+#define nginx_rtmp_version  1003002
+#define NGINX_RTMP_VERSION  "1.3.2"
 
 
 #endif /* _NGX_RTMP_VERSION_H_INCLUDED_ */
